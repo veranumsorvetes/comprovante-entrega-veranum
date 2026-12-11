@@ -216,7 +216,7 @@ describe("DriveClient com API falsa", () => {
   it("ensureRoot sem a pasta compartilhada dá erro claro (não cria pasta no Drive da conta)", async () => {
     const fake = createFakeDriveApi({ seedRoot: false });
     const drive = realDriveClient(fake);
-    await assert.rejects(() => drive.ensureRoot(), /Compartilhe-a com o e-mail da conta de serviço/);
+    await assert.rejects(() => drive.ensureRoot(), /não encontrada no Drive/);
   });
 
   it("ensureMonthFolder cria ano e mês sob a raiz, sem pasta por venda", async () => {
@@ -378,7 +378,7 @@ describe("API: envio e upload ao Drive", () => {
       const r = await api(env.base, `/api/receipts/${sent.data.receipt.id}`, { token });
       return r.data.receipt.status === "erro" ? r.data.receipt : null;
     }, "upload falhar por falta de Drive");
-    assert.match(failed.error, /Drive não configurado/);
+    assert.match(failed.error, /Drive não conectado/);
     // O histórico continua funcionando.
     const list = await api(env.base, "/api/receipts", { token });
     assert.equal(list.data.receipts[0].orderNumber, "99999");
@@ -513,5 +513,91 @@ describe("estáticos e saúde", () => {
     assert.equal(logo.status, 200);
     const health = await fetch(`${env.base}/healthz`);
     assert.deepEqual(await health.json(), { ok: true });
+  });
+});
+
+// ------------------------- OAuth do Drive -------------------------
+describe("OAuth do Google Drive", () => {
+  it("createDriveClient prefere OAuth quando há refresh token", () => {
+    const fake = createFakeDriveApi();
+    const drive = createDriveClient({
+      credentialsJson: FAKE_KEY_JSON,
+      oauth: { clientId: "id", clientSecret: "segredo", refreshToken: "token" },
+      driveApi: fake.api,
+    });
+    assert.equal(drive.mode, "oauth");
+    const semToken = createDriveClient({
+      credentialsJson: FAKE_KEY_JSON,
+      oauth: { clientId: "id", clientSecret: "segredo", refreshToken: null },
+      driveApi: fake.api,
+    });
+    assert.equal(semToken.mode, "service-account");
+  });
+
+  it("fluxo: PIN errado recusa, PIN certo redireciona ao Google, callback guarda o token", async (t) => {
+    const dir = tempDir();
+    const db = openDb(dir);
+    const app = createApp({
+      db, drive: null, dataDir: dir,
+      oauth: {
+        clientId: "cliente-teste",
+        clientSecret: "segredo-teste",
+        publicBaseUrl: "https://exemplo.test",
+        exchangeCode: async (code) => {
+          assert.equal(code, "codigo-teste");
+          return "refresh-token-teste";
+        },
+      },
+    });
+    const server = await startServer(0, app, dir);
+    t.after(async () => {
+      await new Promise((r) => server.close(r));
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    await loginAs(t, base);
+
+    const startPage = await fetch(`${base}/oauth/start`);
+    assert.equal(startPage.status, 200);
+    assert.match(await startPage.text(), /Conectar o Google Drive/);
+
+    const wrong = await fetch(`${base}/oauth/start`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: "pin=000000",
+      redirect: "manual",
+    });
+    assert.equal(wrong.status, 401);
+
+    const ok = await fetch(`${base}/oauth/start`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: "pin=123456",
+      redirect: "manual",
+    });
+    assert.equal(ok.status, 302);
+    const location = ok.headers.get("location");
+    assert.match(location, /^https:\/\/accounts\.google\.com\//);
+    const state = new URL(location).searchParams.get("state");
+    assert.ok(state);
+    assert.equal(
+      new URL(location).searchParams.get("redirect_uri"),
+      "https://exemplo.test/oauth/callback",
+    );
+
+    const badState = await fetch(`${base}/oauth/callback?code=codigo-teste&state=errado`);
+    assert.equal(badState.status, 400);
+
+    const callback = await fetch(`${base}/oauth/callback?code=codigo-teste&state=${state}`);
+    assert.equal(callback.status, 200);
+    assert.match(await callback.text(), /Drive conectado/);
+
+    const status = await api(base, "/api/pin-status");
+    assert.equal(status.data.driveOAuthConnected, true);
+    assert.equal(status.data.driveOAuthReady, true);
+
+    const again = await fetch(`${base}/oauth/start`);
+    assert.match(await again.text(), /já conectado/);
   });
 });

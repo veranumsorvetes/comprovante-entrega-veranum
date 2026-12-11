@@ -43,6 +43,7 @@ export function openDb(dataDir) {
   ).run();
   // Bancos antigos (do artefato, se algum dia migrado) ganham as colunas.
   for (const [table, col, type] of [
+    ["settings", "google_refresh_token", "TEXT"],
     ["receipts", "drive_folder_id", "TEXT"],
     ["receipts", "drive_folder_link", "TEXT"],
     ["receipts", "drive_file_ids", "TEXT"],
@@ -60,4 +61,15 @@ export function openDb(dataDir) {
 
 export function getSettings(db) {
   return db.prepare("SELECT * FROM settings WHERE id = 1").get();
+}
+
+// Refresh token do OAuth do Google (upload como o próprio David).
+// Fica só no banco do volume — nunca em log, arquivo ou GitHub.
+export function getGoogleRefreshToken(db) {
+  const row = db.prepare("SELECT google_refresh_token FROM settings WHERE id = 1").get();
+  return row?.google_refresh_token || null;
+}
+
+export function setGoogleRefreshToken(db, token) {
+  db.prepare("UPDATE settings SET google_refresh_token = ? WHERE id = 1").run(token);
 }

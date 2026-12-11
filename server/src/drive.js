@@ -1,16 +1,22 @@
-// Cliente do Google Drive com CONTA DE SERVIÇO (produção).
+// Cliente do Google Drive (produção) — OAuth do próprio David.
 //
-// No artefato da Muse o upload usa o conector google_drive (conta do
-// David). Na Railway não existe esse conector, por isso aqui o acesso
-// é pela API do Drive com uma conta de serviço:
-//   GOOGLE_SERVICE_ACCOUNT_JSON — a chave JSON da conta de serviço
-//     (o conteúdo inteiro do arquivo, como variável de ambiente).
-//     NUNCA colocar a chave em código, arquivo ou GitHub.
+// ATENÇÃO (aprendido em 11/12/2026, no primeiro envio real): conta de
+// serviço NÃO tem cota de armazenamento e o Google recusa criar
+// arquivo no Drive pessoal de outra pessoa ("Service Accounts do not
+// have storage quota"), mesmo com a pasta compartilhada como editor.
+// Por isso o upload em produção é como o próprio David, via OAuth:
+//   GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET — cliente
+//     OAuth "Web application" do projeto no Google Cloud (variáveis
+//     de ambiente na Railway; NUNCA em código, arquivo ou GitHub).
+//   O refresh token NÃO vai em variável: o David autoriza uma vez em
+//     /oauth/start (com o PIN do site) e o token fica guardado só no
+//     banco do volume (settings.google_refresh_token).
 //   DRIVE_ROOT_FOLDER_ID — (opcional) o id da pasta "Comprovantes de
-//     Entrega" no Drive do David. Se não vier, o cliente procura uma
-//     pasta com esse nome que o David compartilhou com o e-mail da
-//     conta de serviço; se não achar, falha com erro claro em vez de
-//     criar uma pasta no Drive da conta de serviço (que o David não veria).
+//     Entrega" no Drive do David. Se não vier, procura uma pasta com
+//     esse nome no Drive dele.
+// A conta de serviço (GOOGLE_SERVICE_ACCOUNT_JSON) continua aceita
+// como reserva para leitura/organização, mas não serve para upload
+// em Drive pessoal — o OAuth tem prioridade sempre que houver token.
 //
 // Sem a chave configurada, createDriveClient devolve null e o resto do
 // sistema continua funcionando: o comprovante fica 'pendente'/'erro'
@@ -39,10 +45,35 @@ function parseCredentials(json) {
   }
 }
 
-// Devolve null quando não configurado (sem chave ou chave inválida).
-// Recebe o objeto googleapis injetado nos testes (driveApi) para não
-// depender da rede; em produção usa o googleapis de verdade.
-export function createDriveClient({ credentialsJson, rootFolderId, driveApi = null } = {}) {
+// Cliente OAuth2 do Google (para gerar a URL de autorização e trocar
+// o código pelo refresh token). redirectUri precisa estar cadastrada
+// no cliente OAuth no Google Cloud Console, igualzinha.
+export function createOAuth2Client({ clientId, clientSecret, redirectUri } = {}) {
+  if (!clientId || !clientSecret) return null;
+  return new google.auth.OAuth2(clientId, clientSecret, redirectUri);
+}
+
+export function oauthConfigured({ clientId, clientSecret } = {}) {
+  return Boolean(clientId && clientSecret);
+}
+
+// Devolve null quando não configurado.
+// Prioridade: OAuth do David (refresh token presente) > conta de
+// serviço. Recebe a API injetada nos testes (driveApi).
+export function createDriveClient({
+  credentialsJson,
+  oauth = null,
+  rootFolderId,
+  driveApi = null,
+} = {}) {
+  if (oauth?.clientId && oauth?.clientSecret && oauth?.refreshToken) {
+    const auth = createOAuth2Client(oauth);
+    auth.setCredentials({ refresh_token: oauth.refreshToken });
+    const api = driveApi ?? google.drive({ version: "v3", auth });
+    const client = new DriveClient(api, rootFolderId ?? null);
+    client.mode = "oauth";
+    return client;
+  }
   const credentials = parseCredentials(credentialsJson);
   if (!credentials) return null;
   const auth = new google.auth.JWT({
@@ -51,8 +82,12 @@ export function createDriveClient({ credentialsJson, rootFolderId, driveApi = nu
     scopes: [DRIVE_SCOPE],
   });
   const api = driveApi ?? google.drive({ version: "v3", auth });
-  return new DriveClient(api, rootFolderId ?? null);
+  const client = new DriveClient(api, rootFolderId ?? null);
+  client.mode = "service-account";
+  return client;
 }
+
+export { DRIVE_SCOPE };
 
 export class DriveClient {
   constructor(api, rootFolderId) {
@@ -110,7 +145,7 @@ export class DriveClient {
     const found = await this.listFoldersByName(ROOT_FOLDER_NAME);
     if (!found[0]?.id) {
       throw new Error(
-        `Pasta "${ROOT_FOLDER_NAME}" não encontrada no Drive. Compartilhe-a com o e-mail da conta de serviço (com acesso de editor) ou configure DRIVE_ROOT_FOLDER_ID.`,
+        `Pasta "${ROOT_FOLDER_NAME}" não encontrada no Drive. Crie a pasta no Drive ou configure DRIVE_ROOT_FOLDER_ID.`,
       );
     }
     this.rootResolved = found[0].id;

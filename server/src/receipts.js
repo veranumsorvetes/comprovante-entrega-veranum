@@ -28,7 +28,7 @@ import {
 
 export const DRIVE_NOT_CONFIGURED = "Drive não configurado";
 export const DRIVE_NOT_CONFIGURED_DETAIL =
-  "Drive não configurado — configure a conta de serviço (GOOGLE_SERVICE_ACCOUNT_JSON) na Railway.";
+  "Drive não conectado — o David precisa autorizar em /oauth/start.";
 
 const STATUSES = ["pendente", "enviado", "erro", "expirado"];
 
@@ -239,7 +239,9 @@ export function scheduleCleanup(db, dataDir, drive, intervalMs = 24 * 60 * 60 * 
     if (running) return;
     running = true;
     try {
-      await cleanupExpiredReceipts(db, dataDir, drive);
+      // drive pode ser uma função (cliente atual, ex.: após OAuth).
+      const current = typeof drive === "function" ? drive() : drive;
+      await cleanupExpiredReceipts(db, dataDir, current);
     } catch (err) {
       console.warn(`[comprovante] limpeza de retenção (${reason}) falhou:`, err.message);
     } finally {

@@ -44,32 +44,37 @@ elas ficam em ordem e fáceis de localizar.
 foto para a lixeira, um por um — **nunca a pasta do mês** (que é
 compartilhada com outros comprovantes).
 
-### Conta de serviço (produção)
+### Drive via OAuth do David (produção)
 
-Na Railway não existe o conector google_drive da Muse. O backend usa
-a API do Drive com uma **conta de serviço**:
+Conta de serviço **não** serve para upload em Drive pessoal: o Google
+recusa criar arquivo sem cota ("Service Accounts do not have storage
+quota") — verificado no primeiro envio real, 11/12/2026. O upload é
+como o próprio David, via OAuth:
 
-1. No Google Cloud Console, crie uma conta de serviço no projeto da
-   Veranum e baixe a chave JSON.
-2. No Drive do David, compartilhe a pasta **"Comprovantes de Entrega"**
-   com o e-mail da conta de serviço, com acesso de **editor**.
-3. Na Railway, configure as variáveis de ambiente:
-   - `GOOGLE_SERVICE_ACCOUNT_JSON` — o conteúdo inteiro da chave JSON.
-   - `DRIVE_ROOT_FOLDER_ID` — (opcional, recomendado) o id da pasta
-     "Comprovantes de Entrega". Sem ele, o backend procura a pasta
-     pelo nome entre as compartilhadas com a conta de serviço.
+1. No Google Cloud Console (projeto "Veranum Comprovante Entrega"),
+   tela de consentimento OAuth externa, publicada; cliente OAuth
+   "Web application" com a redirect URI
+   `<PUBLIC_BASE_URL>/oauth/callback`.
+2. Na Railway: `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`
+   e `PUBLIC_BASE_URL` (URL pública do site). Opcional:
+   `DRIVE_ROOT_FOLDER_ID` (id da pasta "Comprovantes de Entrega").
+3. O David abre `/oauth/start`, digita o PIN do site e confirma na
+   tela do Google. O refresh token fica só no banco do volume
+   (`settings.google_refresh_token`) — nunca em variável, log ou
+   GitHub. Ao conectar, comprovantes com erro são reenviados.
 
-Sem a chave configurada, o site funciona, mas o upload fica com erro
-**"Drive não configurado"** (o servidor nunca quebra por falta de
-credencial). **Nunca coloque a chave em código, arquivo ou GitHub.**
+Sem a autorização, o site funciona, mas o upload fica com erro
+**"Drive não conectado"**.
 
 ## Variáveis de ambiente
 
 | Variável | Obrigatória | Padrão | Descrição |
 | --- | --- | --- | --- |
 | `PORT` | não | 3000 | Porta do servidor (a Railway injeta a dela) |
-| `DATA_DIR` | não | raiz do projeto | Onde vivem `app.db` e as fotos aguardando upload — na Railway, aponte para o volume `/data` |
-| `GOOGLE_SERVICE_ACCOUNT_JSON` | sim (p/ upload) | — | Chave JSON da conta de serviço do Drive |
+| `DATA_DIR` | sim (Railway) | `/data` se existir | Onde vivem `app.db` e as fotos aguardando upload — na Railway, o volume `/data` |
+| `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` | sim (p/ upload) | — | Cliente OAuth web do Google |
+| `PUBLIC_BASE_URL` | sim (p/ OAuth) | — | URL pública do site (monta a redirect URI) |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | não | — | Reserva; não serve para upload em Drive pessoal |
 | `DRIVE_ROOT_FOLDER_ID` | não | — | Id da pasta "Comprovantes de Entrega" |
 | `RETENTION_DAYS` | não | 180 | Dias de guarda das fotos no Drive |
 
@@ -82,8 +87,8 @@ node server/src/server.js   # http://localhost:3000
 ```
 
 Os testes usam um Drive falso (mock) — **não tocam no Drive real do
-David**. O upload real só acontece com a chave da conta de serviço
-configurada.
+David**. O upload real só acontece depois da autorização OAuth do David
+(`/oauth/start`).
 
 ## PIN esquecido
 
