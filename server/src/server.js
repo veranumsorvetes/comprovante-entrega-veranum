@@ -327,6 +327,14 @@ button{width:100%;margin-top:14px;font-size:17px;font-weight:600;padding:13px;bo
       if (pathname === "/healthz") {
         return sendJson(res, 200, { ok: true });
       }
+      if (pathname === "/privacidade" && req.method === "GET") {
+        return sendHtml(res, 200, oauthPage("Privacidade",
+          `<h1>Privacidade — Comprovante de Entrega</h1>
+           <p>Este site é uma ferramenta interna da Veranum Sorvetes para registrar a foto do canhoto assinado pelo cliente no recebimento dos produtos.</p>
+           <p>A foto é enviada para o Google Drive da própria empresa, numa pasta organizada por ano e mês, e é apagada automaticamente após 180 dias. O acesso ao site é protegido por PIN.</p>
+           <p>A autorização do Google Drive é usada somente para guardar, organizar e apagar essas fotos na pasta de comprovantes. Nenhum dado é vendido ou compartilhado com terceiros.</p>
+           <p>Contato: davidapsiilva@gmail.com</p>`));
+      }
       if (pathname === "/oauth/start" && req.method === "GET") {
         return handleOauthStartGet(req, res);
       }
