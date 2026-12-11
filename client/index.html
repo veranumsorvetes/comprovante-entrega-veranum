@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Comprovante de Entrega — Veranum Indústria</title>
+<link rel="stylesheet" href="/styles.css">
+<link rel="icon" href="/logo.png">
+</head>
+<body>
+<div class="factory-bg">
+
+  <!-- ======== TELA DE PIN ======== -->
+  <div id="pin-screen" class="hidden">
+    <header class="logo-header">
+      <img src="/logo.png" alt="Veranum Sorvetes — indústria">
+      <p>Comprovante de entrega</p>
+    </header>
+    <main class="center-col" style="padding-top:24px;">
+      <h2 class="title" id="pin-title">Site bloqueado</h2>
+      <p class="subtitle" id="pin-subtitle">Digite o PIN para registrar um comprovante de entrega.</p>
+      <div class="pin-dots" id="pin-dots" aria-live="polite"></div>
+      <p class="error hidden" id="pin-error" role="alert"></p>
+      <div class="pad" id="pin-pad"></div>
+      <button class="btn btn-green" id="pin-submit" type="button">Entrar</button>
+    </main>
+    <footer><p>created by Muse</p></footer>
+  </div>
+
+  <!-- ======== TELA PRINCIPAL ======== -->
+  <div id="main-screen" class="hidden">
+    <header class="topbar">
+      <img src="/logo.png" alt="Veranum Sorvetes — indústria">
+      <button class="icon-btn" id="lock-btn" type="button" aria-label="Bloquear o site" title="Bloquear o site">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      </button>
+    </header>
+
+    <main class="wrap" style="padding-top:24px;">
+      <label class="label" for="order-number">Número da venda / pedido</label>
+      <input id="order-number" inputmode="numeric" autocomplete="off" placeholder="Ex.: 12345" class="order-input">
+      <p class="error error-left hidden" id="order-error" role="alert"></p>
+
+      <section class="section">
+        <p class="label" style="margin:0;">Fotos do canhoto assinado <span class="count" id="photo-count"></span></p>
+        <div class="thumbs hidden" id="thumbs"></div>
+        <div id="capture-buttons">
+          <button class="btn btn-camera" id="camera-btn" type="button">
+            <span style="display:flex;align-items:center;gap:8px;">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+              <span id="camera-label">Fotografar o canhoto</span>
+            </span>
+            <span class="sub">Abre a câmera e envia direto, sem salvar no celular</span>
+          </button>
+          <button class="btn btn-gallery" id="gallery-btn" type="button">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+            Escolher foto da galeria
+          </button>
+        </div>
+        <p class="error error-left hidden" id="photo-error" role="alert"></p>
+        <p class="hint">Pedido com mais papéis? Dá para enviar até 4 fotos. Toque numa foto para conferir se está legível.</p>
+      </section>
+
+      <button class="btn btn-send" id="send-btn" type="button">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M12 12v9"/><path d="m16 16-4-4-4 4"/></svg>
+        <span id="send-label">Enviar comprovante</span>
+      </button>
+      <p class="error hidden" id="submit-error" role="alert"></p>
+
+      <section class="history" aria-label="Comprovantes recentes">
+        <h2>Últimos comprovantes</h2>
+        <p class="empty" id="history-empty">Nenhum comprovante enviado ainda. O primeiro aparece aqui.</p>
+        <ul id="history-list"></ul>
+      </section>
+
+      <footer style="padding-top:32px;"><p>created by Muse</p></footer>
+    </main>
+  </div>
+
+  <!-- ======== TELA DE SUCESSO ======== -->
+  <div id="success-screen" class="hidden">
+    <div class="success">
+      <div class="stamp-outer stamp">
+        <div class="stamp-inner">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#6fe3b4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+          <p>Comprovante<br>registrado</p>
+        </div>
+      </div>
+      <h2 id="success-order">Venda</h2>
+      <p class="sub" id="success-count"></p>
+      <div class="status" id="success-status"></div>
+    </div>
+    <footer><p>created by Muse</p></footer>
+  </div>
+
+  <!-- ======== PRÉVIA DA FOTO (zoom) ======== -->
+  <div id="preview" class="preview hidden" role="dialog" aria-modal="true" aria-label="Conferir a foto do canhoto">
+    <header>
+      <p>Confira a foto</p>
+      <button class="icon-btn" id="preview-close" type="button" aria-label="Fechar a conferência" style="background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.25);">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </header>
+    <div class="frame" id="preview-frame">
+      <img id="preview-img" src="" alt="Foto do canhoto assinado em tamanho grande" draggable="false">
+      <div class="zoom-btns">
+        <button type="button" id="zoom-out" aria-label="Diminuir o zoom da foto">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="8" x2="14" y1="11" y2="11"/></svg>
+        </button>
+        <button type="button" id="zoom-in" aria-label="Aumentar o zoom da foto">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/></svg>
+        </button>
+      </div>
+    </div>
+    <p class="zoom-hint">Dê zoom com dois dedos, com toque duplo ou nos botões para conferir os detalhes.</p>
+    <div class="notice warn hidden" id="preview-warn">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ffb454" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:2px;"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+      <p style="margin:0;">Esta foto parece <strong>tremida ou embaçada</strong>. Confira se dá para ler o nome e a assinatura do cliente. Se não der, tire outra.</p>
+    </div>
+    <div class="notice ok hidden" id="preview-ok">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#6fe3b4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:2px;"><path d="M20 6 9 17l-5-5"/></svg>
+      <p style="margin:0;">A foto parece nítida. Confirme se as informações estão legíveis antes de enviar.</p>
+    </div>
+    <div class="actions" id="preview-actions-pending">
+      <button class="btn btn-green" id="preview-accept" type="button">✓&nbsp; Está legível — usar esta foto</button>
+      <button class="btn btn-ghost" id="preview-retake-pending" type="button">Tirar novamente</button>
+    </div>
+    <div class="actions hidden" id="preview-actions-existing">
+      <button class="btn btn-green" id="preview-done" type="button">✓&nbsp; Está legível</button>
+      <div class="row">
+        <button class="btn btn-ghost" id="preview-retake-existing" type="button" style="flex:1;">Tirar novamente</button>
+        <button class="btn btn-danger" id="preview-remove" type="button" style="flex:1;">Remover foto</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<input type="file" id="camera-input" accept="image/*" capture="environment" class="hidden" aria-hidden="true" tabindex="-1">
+<input type="file" id="gallery-input" accept="image/*" class="hidden" aria-hidden="true" tabindex="-1">
+<script src="/app.js"></script>
+</body>
+</html>
