@@ -111,6 +111,12 @@ footer p { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.35em;
 .btn-send { margin-top: 32px; height: 64px; background: var(--accent); color: var(--on-accent); font-size: 18px; }
 .btn-send:disabled { opacity: .5; }
 
+/* Fila offline: comprovantes guardados no aparelho aguardando sinal. */
+.pending-banner { margin-top: 16px; width: 100%; border-radius: 16px; background: #3a2400; border: 1px solid var(--warn); color: #ffe1ae; padding: 14px 16px; text-align: center; font-size: 14px; font-weight: 600; }
+.pending-banner.needs-pin { background: var(--surface); border-color: var(--danger); color: #ffd7d7; }
+.btn-install { margin-top: 16px; height: 48px; background: var(--surface); border: 1px solid var(--border); color: var(--text); font-size: 14px; font-weight: 600; }
+.history li .st.warn { color: var(--warn); }
+
 .history { margin-top: 40px; }
 .history h2 { font-size: 14px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); margin: 0; }
 .history .empty { margin: 12px 0 0; font-size: 14px; color: var(--dim); }

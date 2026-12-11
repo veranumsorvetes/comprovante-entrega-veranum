@@ -8,12 +8,13 @@ repositório é a versão de produção, com o mesmo fluxo e visual.
 
 ## Fluxo
 
-1. **PIN** (4–6 dígitos, numérico, discreto). O David cria o PIN na
-   primeira abertura; a Muse nunca vê o PIN. Guardado só como hash
-   PBKDF2-SHA256 (100 mil iterações), mesmo padrão do PDV. O navegador
-   fica com um token de 30 dias.
+1. **PIN** (4–6 dígitos, numérico, discreto), pedido a cada abertura.
+   O David cria o PIN na primeira abertura; a Muse nunca vê o PIN.
+   Guardado só como hash PBKDF2-SHA256 (100 mil iterações), mesmo
+   padrão do PDV. O token de sessão (30 dias) fica no aparelho só
+   criptografado com o PIN (ver "Modo offline").
 2. A pessoa digita o **número da venda** e fotografa o canhoto — a
-   câmera do celular abre direto, sem salvar no celular. Até **4 fotos**
+   câmera do celular abre direto, sem passar pela galeria. Até **4 fotos**
    por pedido (Foto A, B, C, D).
 3. Depois de fotografar, a foto abre em tamanho grande para confirmar
    a legibilidade, com **zoom** (pinça de dois dedos, toque duplo,
@@ -26,6 +27,42 @@ repositório é a versão de produção, com o mesmo fluxo e visual.
 5. Ao concluir, o site volta sozinho para a tela de novo lançamento.
    O upload ao Drive roda em segundo plano; o status aparece em
    "Últimos comprovantes" (só o número de cada venda).
+
+## Modo offline (celular do caminhão)
+
+O site é um **PWA instalável** e funciona sem internet depois da
+primeira abertura online — pensado para o celular exclusivo que sai
+com o caminhão, recolhe os comprovantes durante o dia e sincroniza
+ao chegar na empresa (decisão do David, 11/12/2026).
+
+- **Instalação:** abrir `entregas.veranumsorvetes.com.br` com internet
+  no celular, tocar em "Instalar no celular" (ou "Adicionar à tela
+  inicial" no menu do navegador) e digitar o PIN uma vez online.
+- **PIN a cada abertura:** online ele é conferido no servidor;
+  offline, o PIN certo abre o cofre onde o token de sessão fica
+  criptografado no aparelho (PBKDF2 + AES-GCM, WebCrypto). O token em
+  texto puro nunca é gravado. Bloquear volta à tela de PIN sem apagar
+  fila nem cofre.
+- **Fila no aparelho:** ao tocar "Enviar comprovante", o registro
+  entra primeiro numa fila local (IndexedDB — nunca na galeria) e
+  sincroniza em seguida; sem sinal, fica guardado com aviso visível
+  da quantidade pendente e sobe sozinho quando a internet voltar
+  (evento online, abertura/desbloqueio, volta à aba e a cada 30s).
+  Após o servidor confirmar, a cópia do aparelho é apagada.
+- **Idempotência:** cada comprovante leva um `clientReceiptId` gerado
+  no aparelho (índice único no banco) — sincronização repetida não
+  duplica foto nem upload. O `capturedAt` do aparelho vira o
+  `created_at`, então a foto cai na pasta do mês da entrega mesmo
+  sincronizando dias depois.
+- **Service worker** (`client/sw.js`): casca do app em cache
+  versionado, navegação rede-primeiro com reserva em cache;
+  `/api/*` e `/oauth/*` nunca são cacheados. Atualizar o service
+  worker não toca na fila (IndexedDB).
+- **Limites honestos:** a primeira abertura num aparelho novo exige
+  internet; limpar os dados do navegador/desinstalar apaga a fila
+  pendente; a sincronização acontece com o site aberto/desbloqueado
+  quando o sinal volta; o token de sessão vale 30 dias — se vencer,
+  o site pede o PIN de novo (online) e a fila espera.
 
 ## Google Drive
 

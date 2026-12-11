@@ -7,7 +7,8 @@
 //    histórico, limpeza de retenção e o caminho "Drive não configurado".
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
+import vm from "node:vm";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -599,5 +600,182 @@ describe("OAuth do Google Drive", () => {
 
     const again = await fetch(`${base}/oauth/start`);
     assert.match(await again.text(), /já conectado/);
+  });
+});
+
+// ------------------------- modo offline (PWA + fila) -------------------------
+describe("modo offline: idempotência e data da captura", () => {
+  it("reenvio do mesmo clientReceiptId devolve o mesmo comprovante, sem duplicar foto nem upload", async (t) => {
+    const fake = createFakeDriveApi();
+    const env = await boot(realDriveClient(fake));
+    t.after(() => env.close());
+    const token = await loginAs(t, env.base);
+    const body = {
+      orderNumber: "54321",
+      photos: [photo()],
+      clientReceiptId: "11111111-2222-4333-8444-555555555555",
+      capturedAt: new Date().toISOString(),
+    };
+    const first = await api(env.base, "/api/receipts", { method: "POST", token, body });
+    assert.equal(first.status, 201, JSON.stringify(first.data));
+    assert.equal(first.data.receipt.clientReceiptId, body.clientReceiptId);
+    const done = await waitFor(async () => {
+      const r = await api(env.base, `/api/receipts/${first.data.receipt.id}`, { token });
+      return r.data.receipt.status === "enviado" ? r.data.receipt : null;
+    }, "1ª sincronização concluir");
+
+    // Celular sincroniza de novo (resposta anterior se perdeu no caminho).
+    const again = await api(env.base, "/api/receipts", { method: "POST", token, body });
+    assert.equal(again.status, 201);
+    assert.equal(again.data.receipt.id, first.data.receipt.id, "mesmo registro");
+    assert.equal(again.data.receipt.status, "enviado");
+    const list = await api(env.base, "/api/receipts", { token });
+    assert.equal(list.data.receipts.length, 1, "um comprovante só no histórico");
+    const uploaded = [...fake.files.values()].filter((f) => f.name === "54321 - foto A.jpg");
+    assert.equal(uploaded.length, 1, "uma foto só no Drive");
+    assert.equal(done.driveFileIds.length, 1);
+  });
+
+  it("capturedAt de outro mês vira created_at e a foto cai na pasta daquele mês", async (t) => {
+    const fake = createFakeDriveApi();
+    const env = await boot(realDriveClient(fake));
+    t.after(() => env.close());
+    const token = await loginAs(t, env.base);
+    // Captura ~45 dias atrás (entrega sem sinal, sincronizou depois).
+    const captured = new Date(Date.now() - 45 * 86_400_000);
+    const sent = await api(env.base, "/api/receipts", {
+      method: "POST", token,
+      body: {
+        orderNumber: "60001",
+        photos: [photo()],
+        clientReceiptId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        capturedAt: captured.toISOString(),
+      },
+    });
+    assert.equal(sent.status, 201, JSON.stringify(sent.data));
+    assert.equal(sent.data.receipt.createdAt, captured.toISOString());
+    const done = await waitFor(async () => {
+      const r = await api(env.base, `/api/receipts/${sent.data.receipt.id}`, { token });
+      return r.data.receipt.status === "enviado" ? r.data.receipt : null;
+    }, "upload do comprovante atrasado concluir");
+    const monthFolder = fake.files.get(done.driveFolderId);
+    assert.equal(monthFolder.name, monthFolderName(captured), "pasta do mês da entrega");
+    const yearFolder = fake.files.get(monthFolder.parents[0]);
+    assert.equal(yearFolder.name, yearOf(captured));
+  });
+
+  it("capturedAt inválido, futuro demais ou antigo demais usa o agora; clientReceiptId inválido dá 400", async (t) => {
+    const env = await boot(null);
+    t.after(() => env.close());
+    const token = await loginAs(t, env.base);
+    const before = Date.now();
+    for (const capturedAt of [
+      "não-é-data",
+      new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      new Date(Date.now() - 800 * 86_400_000).toISOString(),
+    ]) {
+      const sent = await api(env.base, "/api/receipts", {
+        method: "POST", token,
+        body: { orderNumber: "60002", photos: [photo()], capturedAt },
+      });
+      assert.equal(sent.status, 201);
+      const created = new Date(sent.data.receipt.createdAt).getTime();
+      assert.ok(created >= before && created <= Date.now() + 5000, `created_at ~ agora (${capturedAt})`);
+    }
+    const bad = await api(env.base, "/api/receipts", {
+      method: "POST", token,
+      body: { orderNumber: "60003", photos: [photo()], clientReceiptId: "id com espaço!" },
+    });
+    assert.equal(bad.status, 400);
+  });
+
+  it("manifest e service worker são servidos; home referencia os dois", async (t) => {
+    const env = await boot(null);
+    t.after(() => env.close());
+    const manifestRes = await fetch(`${env.base}/manifest.webmanifest`);
+    assert.equal(manifestRes.status, 200);
+    assert.match(manifestRes.headers.get("content-type"), /manifest\+json/);
+    const manifest = await manifestRes.json();
+    assert.equal(manifest.name, "Comprovante de Entrega — Veranum");
+    assert.equal(manifest.display, "standalone");
+    assert.ok(manifest.icons.some((i) => i.sizes === "192x192"));
+    assert.ok(manifest.icons.some((i) => i.sizes === "512x512"));
+    assert.ok(manifest.icons.some((i) => i.purpose === "maskable"));
+    for (const icon of manifest.icons) {
+      const res = await fetch(env.base + icon.src);
+      assert.equal(res.status, 200, icon.src);
+      assert.match(res.headers.get("content-type"), /image\/png/);
+    }
+    const swRes = await fetch(`${env.base}/sw.js`);
+    assert.equal(swRes.status, 200);
+    assert.match(swRes.headers.get("cache-control"), /no-cache/);
+    const sw = await swRes.text();
+    assert.match(sw, /\/api\//, "service worker trata /api/ à parte");
+    assert.match(sw, /nunca cache/i);
+    const offlineRes = await fetch(`${env.base}/offline.js`);
+    assert.equal(offlineRes.status, 200);
+    const home = await (await fetch(`${env.base}/`)).text();
+    assert.match(home, /rel="manifest"/);
+    assert.match(home, /theme-color/);
+    assert.match(home, /offline\.js/);
+    assert.match(home, /Instalar no celular/);
+    assert.doesNotMatch(home, /sem salvar no celular/, "texto antigo saiu");
+  });
+});
+
+// Fila + cofre do cliente, rodando o client/offline.js de verdade com
+// localStorage de mentira (reserva) e o WebCrypto do Node.
+describe("cliente offline (client/offline.js)", () => {
+  function loadOffline() {
+    const store = new Map();
+    const localStorage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    };
+    const sandbox = { console, btoa, atob, TextEncoder, TextDecoder, setTimeout };
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    const code = readFileSync(new URL("../client/offline.js", import.meta.url), "utf8");
+    vm.runInContext(code, sandbox);
+    const offline = sandbox.EntregaOffline.makeOffline({
+      localStorage,
+      crypto: globalThis.crypto,
+    });
+    return { offline, store, EntregaOffline: sandbox.EntregaOffline };
+  }
+
+  it("fila: adiciona, lista em ordem de captura, atualiza e remove", async () => {
+    const { offline, EntregaOffline } = loadOffline();
+    const id1 = EntregaOffline.newClientReceiptId({ crypto: globalThis.crypto });
+    const id2 = EntregaOffline.newClientReceiptId({ crypto: globalThis.crypto });
+    assert.match(id1, /^[0-9a-f-]{36}$/);
+    await offline.queueAdd({
+      clientReceiptId: id2, orderNumber: "222", photos: [photo()],
+      capturedAt: "2026-12-11T15:00:00.000Z", status: "pendente", attempts: 0,
+    });
+    await offline.queueAdd({
+      clientReceiptId: id1, orderNumber: "111", photos: [photo()],
+      capturedAt: "2026-12-11T12:00:00.000Z", status: "pendente", attempts: 0,
+    });
+    assert.deepEqual([...(await offline.queueList())].map((i) => i.orderNumber), ["111", "222"]);
+    await offline.queueUpdate(id1, { attempts: 2, lastError: "sem sinal" });
+    const updated = (await offline.queueList()).find((i) => i.clientReceiptId === id1);
+    assert.equal(updated.attempts, 2);
+    await offline.queueRemove(id1);
+    assert.deepEqual([...(await offline.queueList())].map((i) => i.orderNumber), ["222"]);
+  });
+
+  it("cofre: PIN certo abre o token, PIN errado não; token puro não fica gravado", async () => {
+    const { offline, store } = loadOffline();
+    assert.equal(await offline.vaultExists(), false);
+    assert.equal(await offline.vaultUnlock("123456"), null, "sem cofre, sem token");
+    await offline.vaultSave("123456", "token-de-teste-abc");
+    assert.equal(await offline.vaultExists(), true);
+    assert.equal(await offline.vaultUnlock("123456"), "token-de-teste-abc");
+    assert.equal(await offline.vaultUnlock("654321"), null, "PIN errado não abre");
+    assert.equal(await offline.vaultUnlock("12345"), null);
+    const gravado = [...store.values()].join(" ");
+    assert.doesNotMatch(gravado, /token-de-teste-abc/, "token não fica em texto puro");
   });
 });

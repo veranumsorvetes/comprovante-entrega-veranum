@@ -48,6 +48,7 @@ export function receiptDto(row) {
   }
   return {
     id: row.id,
+    clientReceiptId: row.client_receipt_id ?? null,
     orderNumber: row.order_number,
     photoCount: row.photo_count,
     status: row.status,
@@ -75,6 +76,24 @@ function decodePhoto(photo) {
   return buf;
 }
 
+// Id gerado no aparelho (modo offline). Formato fechado para não virar
+// depósito de lixo: letras, números e hífen, tamanho de uuid.
+const CLIENT_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
+
+// Data da captura no aparelho: é ela que decide a pasta do mês, para a
+// foto cair no mês da entrega mesmo sincronizando dias depois. Aceita
+// relógio um pouco adiantado e sincronização bem atrasada; fora disso
+// (data inválida, futura demais ou antiga demais) usa o agora.
+export function resolveCapturedAt(value, now = new Date()) {
+  if (typeof value !== "string" || !value) return now;
+  const captured = new Date(value);
+  if (Number.isNaN(captured.getTime())) return now;
+  const DAY = 24 * 60 * 60 * 1000;
+  if (captured.getTime() > now.getTime() + 2 * DAY) return now;
+  if (captured.getTime() < now.getTime() - 365 * DAY) return now;
+  return captured;
+}
+
 export function validateSubmit(body) {
   const orderNumber = typeof body?.orderNumber === "string" ? body.orderNumber.trim() : "";
   if (!orderNumber || orderNumber.length > 30) {
@@ -89,20 +108,38 @@ export function validateSubmit(body) {
       throw Object.assign(new Error("Foto inválida."), { status: 400 });
     }
   }
-  return { orderNumber, photos };
+  let clientReceiptId = null;
+  if (body?.clientReceiptId != null) {
+    if (typeof body.clientReceiptId !== "string" || !CLIENT_ID_RE.test(body.clientReceiptId)) {
+      throw Object.assign(new Error("Identificação do comprovante inválida."), { status: 400 });
+    }
+    clientReceiptId = body.clientReceiptId;
+  }
+  const capturedAt = resolveCapturedAt(body?.capturedAt);
+  return { orderNumber, photos, clientReceiptId, capturedAt };
 }
 
 export function submitReceipt(db, dataDir, body) {
-  const { orderNumber, photos } = validateSubmit(body);
-  const now = new Date().toISOString();
+  const { orderNumber, photos, clientReceiptId, capturedAt } = validateSubmit(body);
+  // Idempotência: sincronização repetida do mesmo comprovante devolve
+  // o registro que já existe — sem duplicar foto nem upload.
+  if (clientReceiptId) {
+    const existing = db
+      .prepare("SELECT * FROM receipts WHERE client_receipt_id = ?")
+      .get(clientReceiptId);
+    if (existing) return receiptDto(existing);
+  }
+  // Decodifica antes de inserir: foto inválida não deixa registro órfão.
+  const buffers = photos.map((photo) => decodePhoto(photo));
   const inserted = db
     .prepare(
-      "INSERT INTO receipts (order_number, photo_count, status, created_at) VALUES (?, ?, 'pendente', ?)",
+      `INSERT INTO receipts (order_number, photo_count, status, created_at, client_receipt_id)
+       VALUES (?, ?, 'pendente', ?, ?)`,
     )
-    .run(orderNumber, photos.length, now);
+    .run(orderNumber, photos.length, capturedAt.toISOString(), clientReceiptId);
   const id = Number(inserted.lastInsertRowid);
-  photos.forEach((photo, i) => {
-    writeFileSync(photoPath(dataDir, id, i), decodePhoto(photo));
+  buffers.forEach((buf, i) => {
+    writeFileSync(photoPath(dataDir, id, i), buf);
   });
   return getReceipt(db, id);
 }
@@ -121,7 +158,21 @@ export function listReceipts(db, limit = 30) {
 
 // Upload de UM comprovante ao Drive. Devolve o DTO atualizado.
 // Nunca joga exceção para fora: falha vira status 'erro' com motivo.
+// Trava em processo: sincronização repetida + retry ao mesmo tempo não
+// sobem a mesma foto duas vezes.
+const uploadsEmAndamento = new Set();
+
 export async function uploadReceiptJob(db, dataDir, drive, receiptId) {
+  if (uploadsEmAndamento.has(receiptId)) return getReceipt(db, receiptId);
+  uploadsEmAndamento.add(receiptId);
+  try {
+    return await uploadReceiptJobInterno(db, dataDir, drive, receiptId);
+  } finally {
+    uploadsEmAndamento.delete(receiptId);
+  }
+}
+
+async function uploadReceiptJobInterno(db, dataDir, drive, receiptId) {
   const row = db.prepare("SELECT * FROM receipts WHERE id = ?").get(receiptId);
   if (!row) return null;
   if (row.status === "enviado" || row.status === "expirado") return receiptDto(row);

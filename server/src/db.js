@@ -49,6 +49,9 @@ export function openDb(dataDir) {
     ["receipts", "drive_file_ids", "TEXT"],
     ["receipts", "error", "TEXT"],
     ["receipts", "uploaded_at", "TEXT"],
+    // Idempotência do modo offline: id gerado no celular do caminhão.
+    // Reenvio do mesmo id (sincronização repetida) não duplica.
+    ["receipts", "client_receipt_id", "TEXT"],
   ]) {
     const exists = db
       .prepare(`PRAGMA table_info(${table})`)
@@ -56,6 +59,11 @@ export function openDb(dataDir) {
       .some((r) => r.name === col);
     if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
   }
+  // Único quando presente (NULLs não colidem no SQLite): o mesmo
+  // comprovante sincronizado duas vezes vira um registro só.
+  db.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_client_id ON receipts(client_receipt_id)",
+  );
   return db;
 }
 

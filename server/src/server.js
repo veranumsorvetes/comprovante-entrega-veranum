@@ -64,6 +64,7 @@ const MIME = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
@@ -354,7 +355,18 @@ button{width:100%;margin-top:14px;font-size:17px;font-weight:600;padding:13px;bo
         if (!dest) return sendJson(res, 404, { error: "Não encontrado." });
         try {
           const data = await readFile(dest);
-          res.writeHead(200, { "content-type": MIME[extname(dest)] ?? "application/octet-stream" });
+          // Service worker e casca do app sempre revalidados: é assim
+          // que o celular do caminhão recebe atualização ao sincronizar
+          // na empresa (o cache offline é do service worker).
+          const ext = extname(dest);
+          const cacheControl =
+            rel === "sw.js" || [".html", ".js", ".css", ".webmanifest"].includes(ext)
+              ? "no-cache"
+              : "public, max-age=86400";
+          res.writeHead(200, {
+            "content-type": MIME[ext] ?? "application/octet-stream",
+            "cache-control": cacheControl,
+          });
           return res.end(data);
         } catch {
           if (rel !== "index.html") {
